@@ -1,0 +1,62 @@
+[project]
+name = "ariranha"
+version = "0.1.0"
+description = "Sistema Nacional de Monitoramento Anticorrupcao"
+requires-python = ">=3.12"
+dependencies = [
+    "ariranha-common",
+    "ariranha-db",
+    "ariranha-entities",
+]
+
+[tool.uv.workspace]
+members = [
+    "libs/ariranha-common",
+    "libs/ariranha-db",
+    "libs/ariranha-entities",
+    "modules/api",
+    "modules/alert-service",
+    "modules/ingestor-cnpj",
+    "modules/ingestor-diarios",
+    "modules/nlp-pipeline",
+    "modules/graph-builder",
+]
+
+[tool.uv.sources]
+ariranha-common = { workspace = true }
+ariranha-db = { workspace = true }
+ariranha-entities = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "pytest-asyncio>=0.24",
+    "mypy>=1.13",
+    "ruff>=0.8",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "neo4j.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "opensearchpy.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "structlog.*"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["libs", "modules"]
+python_files = "test_*.py"
+python_functions = "test_*"
+asyncio_mode = "auto"
