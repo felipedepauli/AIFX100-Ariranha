@@ -1,0 +1,176 @@
+x-ariranha-base: &ariranha-base
+  build:
+    context: .
+    dockerfile: infra/docker/base-python/Dockerfile
+  env_file: .env
+  restart: unless-stopped
+  networks:
+    - ariranha-net
+
+services:
+  # ================================================================
+  # INFRAESTRUTURA
+  # ================================================================
+
+  neo4j:
+    image: neo4j:5-community
+    container_name: ariranha-neo4j
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: neo4j/${ARIRANHA_NEO4J_PASSWORD:-ariranha-dev-password}
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 2g
+      NEO4J_server_memory_pagecache_size: 1g
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - ariranha-net
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: ariranha-postgres
+    ports:
+      - "15432:5432"
+    environment:
+      POSTGRES_DB: ariranha_ops
+      POSTGRES_USER: ariranha
+      POSTGRES_PASSWORD: ${ARIRANHA_POSTGRES_PASSWORD:-ariranha-dev-password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ariranha"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ariranha-net
+
+  opensearch:
+    image: opensearchproject/opensearch:2.12.0
+    container_name: ariranha-opensearch
+    ports:
+      - "9200:9200"
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - ariranha-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: ariranha-redis
+    ports:
+      - "16379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ariranha-net
+
+  minio:
+    image: minio/minio:latest
+    container_name: ariranha-minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${ARIRANHA_S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${ARIRANHA_S3_SECRET_KEY:-minioadmin}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    networks:
+      - ariranha-net
+
+  # ================================================================
+  # APLICACAO
+  # ================================================================
+
+  api:
+    <<: *ariranha-base
+    container_name: ariranha-api
+    build:
+      context: .
+      dockerfile: modules/api/Dockerfile
+    ports:
+      - "8000:8000"
+    command: uv run uvicorn ariranha_api.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./modules/api/src:/app/modules/api/src
+      - ./libs:/app/libs
+      - ./scripts:/app/scripts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - app
+
+  # ================================================================
+  # WORKER (dev tools — lint, test, scripts)
+  # ================================================================
+
+  dev:
+    <<: *ariranha-base
+    container_name: ariranha-dev
+    build:
+      context: .
+      dockerfile: infra/docker/base-python/Dockerfile
+    entrypoint: []
+    command: ["sleep", "infinity"]
+    environment:
+      UV_PROJECT_ENVIRONMENT: /home/ariranha/.venv
+    user: root
+    volumes:
+      - .:/app
+      - dev-venv:/home/ariranha/.venv
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - dev
+
+volumes:
+  neo4j-data:
+  neo4j-logs:
+  postgres-data:
+  opensearch-data:
+  redis-data:
+  minio-data:
+  dev-venv:
+
+networks:
+  ariranha-net:
+    driver: bridge
+    name: ariranha-net
