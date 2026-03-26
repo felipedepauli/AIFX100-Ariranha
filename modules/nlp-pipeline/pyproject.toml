@@ -1,0 +1,22 @@
+[project]
+name = "ariranha-nlp-pipeline"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "ariranha-common",
+    "ariranha-db",
+    "ariranha-entities",
+    "openai",
+]
+
+[tool.uv.sources]
+ariranha-common = { workspace = true }
+ariranha-db = { workspace = true }
+ariranha-entities = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ariranha_nlp_pipeline"]
